@@ -68,12 +68,24 @@ const listingSchema = new Schema(
 
     // Cloudinary image fields
     photoPath: { type: String, trim: true },       // https URL to the image
-    photoPublicId: { type: String, trim: true }     // cloudinary public_id (for future delete/replace)
+    photoPublicId: { type: String, trim: true },    // cloudinary public_id (for future delete/replace)
+
+    // Cached AI review summary (regenerated when the review count changes)
+    aiSummary: {
+      text: { type: String, default: '' },
+      pros: [{ type: String }],
+      cons: [{ type: String }],
+      sentiment: { type: String, default: '' },
+      reviewCount: { type: Number, default: 0 },
+      generatedAt: { type: Date, default: null }
+    }
   },
   { timestamps: true }
 );
 
 listingSchema.index({ coordinates: '2dsphere' });
+listingSchema.index({ postedBy: 1, createdAt: -1 });
+listingSchema.index({ type: 1, category: 1, createdAt: -1 });
 
 function hasValidPointCoordinates(value) {
   return (

@@ -1,129 +1,129 @@
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { api, buildApiUrl } from '../services/api.js';
-import { saveSession } from '../services/session.js';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { AlertCircle, ArrowRight, Mail } from 'lucide-react';
+import { toast } from 'sonner';
+import AuthShell, { GoogleButton } from '../components/auth/AuthShell.jsx';
+import { PasswordInput } from '../components/auth/PasswordField.jsx';
+import { Spinner } from '../components/ui/index.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
+import { cn } from '../lib/utils.js';
+
+const OAUTH_ERRORS = {
+  google: 'Google sign-in failed. Please try again.',
+  'google-not-configured': 'Google sign-in is not available right now.',
+  suspended: 'This account has been suspended. Contact support.'
+};
+
+const DEMO_ACCOUNTS = [
+  { label: 'Customer', email: 'user@fixify.local', password: 'User@1234' },
+  { label: 'Provider', email: 'provider@fixify.local', password: 'Provider@1234' }
+];
 
 export default function Login() {
-  const nav = useNavigate();
+  const { login } = useAuth();
+  const [params] = useSearchParams();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [show, setShow] = useState(false);
-  const [msg, setMsg] = useState('');
+  const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const code = params.get('error');
+    if (code) setError(OAUTH_ERRORS[code] || 'Sign-in failed. Please try again.');
+  }, [params]);
 
   async function onSubmit(e) {
     e.preventDefault();
-    setMsg('');
+    setError('');
     setLoading(true);
     try {
-      const data = await api('/auth/login', { method: 'POST', body: { email, password } });
-      saveSession(data.token);
-      setMsg('Logged in! Redirecting…');
-      setTimeout(() => nav('/'), 600);
-    } catch (e) {
-      setMsg(e.message || 'Login failed');
+      const user = await login(email.trim(), password);
+      toast.success(`Welcome back, ${user?.name?.split(' ')[0] || 'there'}!`);
+      // <GuestOnly> redirects to the page the user originally wanted.
+    } catch (err) {
+      setError(err.message);
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="container">
-      <div
-        className="card"
-        style={{
-          maxWidth: 460,
-          margin: '48px auto',
-          padding: 28,
-          textAlign: 'left'
-        }}
-      >
-        <div style={{ marginBottom: 12 }}>
-          <div style={{ fontSize: 28, fontWeight: 800, lineHeight: 1.2 }}>
-            Welcome back 👋
-          </div>
-          <div className="muted" style={{ marginTop: 6 }}>
-            Log in to post listings, leave reviews, and recommend providers.
-          </div>
+    <AuthShell
+      title="Welcome back"
+      subtitle="Sign in to book services, chat with providers and manage your listings."
+      footer={
+        <>
+          New to Fixify+?{' '}
+          <Link to="/register" className="font-semibold text-brand-600 hover:text-brand-700 dark:text-brand-400">
+            Create an account
+          </Link>
+        </>
+      }
+    >
+      {error ? (
+        <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300" role="alert">
+          <AlertCircle className="mt-0.5 size-4 shrink-0" /> {error}
         </div>
+      ) : null}
 
-        <form onSubmit={onSubmit} style={{ display: 'grid', gap: 12 }}>
-          <div>
-            <label style={{ fontWeight: 700, display: 'block', marginBottom: 6 }}>Email</label>
+      <form onSubmit={onSubmit} className="space-y-5" noValidate>
+        <div>
+          <label htmlFor="email" className="label">Email</label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-slate-400" />
             <input
-              className="input"
+              id="email"
+              type="email"
+              className="input pl-10"
               placeholder="you@example.com"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               autoComplete="email"
+              autoFocus
               required
             />
           </div>
+        </div>
 
-          <div>
-            <label style={{ fontWeight: 700, display: 'block', marginBottom: 6 }}>Password</label>
-            <div style={{ position: 'relative' }}>
-              <input
-                className="input"
-                type={show ? 'text' : 'password'}
-                placeholder="••••••••"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                autoComplete="current-password"
-                required
-                style={{ paddingRight: 84 }}
-              />
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label htmlFor="password" className="text-sm font-medium text-slate-700 dark:text-slate-300">Password</label>
+            <Link to="/forgot-password" className="text-sm font-medium text-brand-600 hover:text-brand-700 dark:text-brand-400">
+              Forgot password?
+            </Link>
+          </div>
+          <PasswordInput id="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+        </div>
+
+        <button type="submit" className="btn btn-primary btn-lg w-full" disabled={loading || !email || !password}>
+          {loading ? <Spinner /> : null}
+          {loading ? 'Signing in…' : 'Sign in'}
+          {!loading ? <ArrowRight className="size-4" /> : null}
+        </button>
+      </form>
+
+      <GoogleButton />
+
+      {import.meta.env.VITE_SHOW_DEMO_LOGIN === 'true' ? (
+        <div className="mt-6 rounded-xl border border-dashed border-slate-300 p-4 dark:border-slate-700">
+          <p className="text-xs font-semibold tracking-wide text-slate-500 uppercase">Try a demo account</p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {DEMO_ACCOUNTS.map((account) => (
               <button
+                key={account.label}
                 type="button"
-                onClick={() => setShow((s) => !s)}
-                className="btn ghost"
-                style={{
-                  position: 'absolute',
-                  right: 6,
-                  top: 6,
-                  padding: '8px 10px',
-                  borderRadius: 10
+                className={cn('btn btn-secondary btn-sm')}
+                onClick={() => {
+                  setEmail(account.email);
+                  setPassword(account.password);
                 }}
               >
-                {show ? 'Hide' : 'Show'}
+                {account.label}
               </button>
-            </div>
+            ))}
           </div>
-
-          <button className="btn" type="submit" disabled={loading}>
-            {loading ? 'Signing in…' : 'Sign in'}
-          </button>
-
-          {msg && (
-            <div
-              style={{
-                padding: '10px 12px',
-                borderRadius: 12,
-                background: msg.startsWith('Logged in') ? '#ecfdf5' : '#fef2f2',
-                color: msg.startsWith('Logged in') ? '#065f46' : '#b91c1c',
-                fontWeight: 600
-              }}
-            >
-              {msg}
-            </div>
-          )}
-        </form>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, margin: '16px 0' }}>
-          <div style={{ flex: 1, height: 1, background: '#e5e7eb' }} />
-          <span className="muted" style={{ fontSize: 12 }}>or</span>
-          <div style={{ flex: 1, height: 1, background: '#e5e7eb' }} />
         </div>
-
-        <div style={{ display: 'flex', gap: 8, justifyContent: 'center' }}>
-          <span className="muted">New here?</span>
-          <Link className="btn ghost" to="/register">Create an account</Link>
-        </div>
-
-        <a href={buildApiUrl('/auth/google')} className="btn ghost" style={{ marginTop: 12, display: 'inline-flex' }}>
-          Continue with Google
-        </a>
-      </div>
-    </div>
+      ) : null}
+    </AuthShell>
   );
 }

@@ -1,256 +1,86 @@
 import { useState } from 'react';
-import { generateDescription, hasAI } from '../services/ai.js';
+import { useNavigate } from 'react-router-dom';
+import { BadgeIndianRupee, Briefcase, CalendarCheck, MessageSquare } from 'lucide-react';
+import { toast } from 'sonner';
+import ListingForm from '../components/listings/ListingForm.jsx';
+import { Spinner } from '../components/ui/index.jsx';
+import { useAuth } from '../context/AuthContext.jsx';
 import { api } from '../services/api.js';
 
-/* Ensure a phone string starts with +91 (India) for storage/display */
-function ensurePlus91(phone) {
-  let s = String(phone || '').trim().replace(/\s+/g, '');
-  if (!s) return '';
-  if (s.startsWith('+91')) return s;
-  const digits = s.replace(/\D/g, '');
-  if (digits.startsWith('91') && digits.length >= 12) return '+' + digits; // e.g. 9198...
-  if (digits.length === 10) return '+91' + digits;                         // 10-digit local
-  // Fallback: last 10 digits +91
-  return '+91' + digits.slice(-10);
+function BecomeProvider() {
+  const { applySession } = useAuth();
+  const [loading, setLoading] = useState(false);
+
+  async function upgrade() {
+    setLoading(true);
+    try {
+      const data = await api('/auth/become-provider', { method: 'POST' });
+      applySession(data);
+      toast.success('You are now a provider! Create your first listing below.');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  const perks = [
+    { icon: BadgeIndianRupee, title: 'Earn from your skills', text: 'List services or rent out things you own.' },
+    { icon: CalendarCheck, title: 'Manage bookings', text: 'Accept, reject and complete requests in one dashboard.' },
+    { icon: MessageSquare, title: 'Chat with customers', text: 'Real-time messaging with AI reply suggestions.' }
+  ];
+
+  return (
+    <div className="container-page max-w-3xl py-16">
+      <div className="card overflow-hidden">
+        <div className="bg-linear-to-br from-brand-600 to-violet-700 px-8 py-10 text-white">
+          <Briefcase className="size-10" />
+          <h1 className="mt-4 text-3xl font-bold tracking-tight">Become a provider</h1>
+          <p className="mt-2 text-indigo-100">Your account is a customer account. Switch to a provider account to post services and rentals.</p>
+        </div>
+        <div className="grid gap-6 p-8 sm:grid-cols-3">
+          {perks.map((perk) => (
+            <div key={perk.title}>
+              <perk.icon className="size-6 text-brand-600" />
+              <p className="mt-3 font-semibold">{perk.title}</p>
+              <p className="mt-1 text-sm text-slate-500">{perk.text}</p>
+            </div>
+          ))}
+        </div>
+        <div className="flex flex-col items-center gap-2 border-t border-slate-100 p-6 dark:border-slate-800">
+          <button type="button" className="btn btn-primary btn-lg" onClick={upgrade} disabled={loading}>
+            {loading ? <Spinner /> : null} Upgrade to provider — it's free
+          </button>
+          <p className="text-xs text-slate-500">You can still book services as a customer.</p>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export default function PostListing() {
-  const [form, setForm] = useState({
-    title: '',
-    type: 'service',
-    category: '',
-    contactNumber: '',
-    state: '',
-    city: '',
-    area: '',
-    pincode: '',
-    latitude: '',
-    longitude: '',
-    isCommunityPosted: false,
-    description: ''
-  });
-  const [photo, setPhoto] = useState(null);
-  const [preview, setPreview] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [msg, setMsg] = useState('');
-  const [loadingAI, setLoadingAI] = useState(false);
+  const { canPostListings } = useAuth();
+  const navigate = useNavigate();
 
-  const token = localStorage.getItem('token');
+  if (!canPostListings) return <BecomeProvider />;
 
-  function update(k, v) {
-    setForm((p) => ({ ...p, [k]: v }));
-  }
-
-  function onPickPhoto(e) {
-    const file = e.target.files?.[0];
-    setPhoto(file || null);
-    setPreview(file ? URL.createObjectURL(file) : '');
-  }
-
-  async function onSubmit(e) {
-    e.preventDefault();
-    setMsg('');
-
-    // normalize phone to always start with +91
-    const normalizedPhone = ensurePlus91(form.contactNumber);
-
-    if (!form.title || !form.category || !normalizedPhone || !form.type) {
-      setMsg('Please fill Title, Category, Contact, and Type.');
-      return;
-    }
-
+  async function create(fd) {
     try {
-      setSubmitting(true);
-      const fd = new FormData();
-      Object.entries({ ...form, contactNumber: normalizedPhone }).forEach(([k, v]) =>
-        fd.append(k, v)
-      );
-      if (photo) fd.append('photo', photo);
-
-      await api('/listings', { method: 'POST', token, body: fd });
-
-      setMsg('✅ Listing created!');
-      // reset the file preview (keep form values so user can post similar again)
-      setPhoto(null);
-      setPreview('');
-      // reflect normalized phone in the input for clarity
-      update('contactNumber', normalizedPhone);
+      const listing = await api('/listings', { method: 'POST', body: fd });
+      toast.success('Your listing is live! 🎉');
+      navigate(`/listing/${listing._id}`);
     } catch (err) {
-      setMsg('❌ ' + (err.message || 'Error'));
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  async function onGenerate() {
-    setLoadingAI(true);
-    try {
-      const { text } = await generateDescription({
-        title: form.title,
-        category: form.category,
-        keywords: ''
-      });
-      if (text) update('description', text);
-    } finally {
-      setLoadingAI(false);
+      toast.error(err.message);
     }
   }
 
   return (
-    <div className="wrap">
-      <div className="card">
-        <h1>Post New Listing</h1>
-
-        <form onSubmit={onSubmit} className="grid">
-          <label>
-            <span>Title</span>
-            <input
-              value={form.title}
-              onChange={(e) => update('title', e.target.value)}
-              placeholder="e.g., Reliable Cook for Mornings"
-              required
-            />
-          </label>
-
-          <label>
-            <span>Type</span>
-            <select value={form.type} onChange={(e) => update('type', e.target.value)}>
-              <option value="service">Service</option>
-              <option value="rental">Rental</option>
-            </select>
-          </label>
-
-          <label>
-            <span>Category</span>
-            <input
-              value={form.category}
-              onChange={(e) => update('category', e.target.value)}
-              placeholder="e.g., cook, plumber, bicycle"
-              required
-            />
-          </label>
-
-          <label>
-            <span>Contact number</span>
-            <input
-              value={form.contactNumber}
-              onChange={(e) => update('contactNumber', e.target.value)}
-              onBlur={(e) => update('contactNumber', ensurePlus91(e.target.value))}
-              placeholder="+91XXXXXXXXXX (auto +91)"
-              required
-            />
-          </label>
-
-          <div className="row2">
-            <label>
-              <span>State</span>
-              <input value={form.state} onChange={(e) => update('state', e.target.value)} />
-            </label>
-            <label>
-              <span>City</span>
-              <input value={form.city} onChange={(e) => update('city', e.target.value)} />
-            </label>
-          </div>
-
-          <div className="row2">
-            <label>
-              <span>Area</span>
-              <input value={form.area} onChange={(e) => update('area', e.target.value)} />
-            </label>
-            <label>
-              <span>Pincode</span>
-              <input value={form.pincode} onChange={(e) => update('pincode', e.target.value)} />
-            </label>
-          </div>
-
-          <div className="row2">
-            <label>
-              <span>Latitude</span>
-              <input value={form.latitude} onChange={(e) => update('latitude', e.target.value)} placeholder="12.9716" />
-            </label>
-            <label>
-              <span>Longitude</span>
-              <input value={form.longitude} onChange={(e) => update('longitude', e.target.value)} placeholder="77.5946" />
-            </label>
-          </div>
-
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={form.isCommunityPosted}
-              onChange={(e) => update('isCommunityPosted', e.target.checked)}
-            />
-            <span>Community-posted</span>
-          </label>
-
-          <label>
-            <span>Description</span>
-            <textarea
-              rows="5"
-              value={form.description}
-              onChange={(e) => update('description', e.target.value)}
-              placeholder="Short details about the service or item…"
-            />
-          </label>
-
-          <label>
-            <span>Photo</span>
-            <input type="file" accept="image/*" onChange={onPickPhoto} />
-            {preview && <img className="preview" src={preview} alt="preview" />}
-          </label>
-
-          <div className="actions">
-            {hasAI && (
-              <button type="button" className="btn ghost" onClick={onGenerate} disabled={loadingAI}>
-                {loadingAI ? 'Generating…' : 'Generate Description (AI)'}
-              </button>
-            )}
-            <button type="submit" className="btn" disabled={submitting}>
-              {submitting ? 'Creating…' : 'Create Listing'}
-            </button>
-          </div>
-
-          {msg && <div className="note">{msg}</div>}
-        </form>
+    <div className="container-page py-10">
+      <div className="mb-8">
+        <h1 className="text-3xl font-bold tracking-tight">Create a listing</h1>
+        <p className="mt-2 text-slate-500 dark:text-slate-400">Takes about 2 minutes. Let AI write the description if you like.</p>
       </div>
-
-      <style>{`
-        .wrap {
-          min-height: 100vh;
-          background: radial-gradient(1200px 600px at 20% -10%, #e9e7ff 0%, transparent 60%),
-                      radial-gradient(1200px 600px at 120% 10%, #e7f8ff 0%, transparent 60%),
-                      #f7f8fb;
-          padding: 32px 16px;
-        }
-        .card {
-          max-width: 760px;
-          margin: 0 auto;
-          background: #fff;
-          border-radius: 16px;
-          box-shadow: 0 8px 30px rgba(20,20,50,0.08);
-          padding: 22px 22px 26px;
-        }
-        h1 { margin: 6px 0 14px; font-size: 26px; }
-        .grid { display: grid; gap: 12px; }
-        label { display: grid; gap: 6px; }
-        label > span { font-size: 13px; color: #555; }
-        input, select, textarea {
-          padding: 10px 12px; border: 1px solid #e3e6ee; background: #fbfdff;
-          border-radius: 10px; outline: none; font-size: 14px;
-        }
-        input:focus, select:focus, textarea:focus {
-          border-color: #6b5cff; box-shadow: 0 0 0 3px rgba(107,92,255,0.15); background: #fff;
-        }
-        .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-        .check { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
-        .preview { margin-top: 8px; width: 220px; max-width: 100%; border-radius: 12px; border: 1px solid #e3e6ee; }
-        .actions { display: flex; gap: 10px; margin-top: 8px; }
-        .btn { background: #574bff; color: #fff; border: none; padding: 10px 14px; border-radius: 10px; cursor: pointer; font-weight: 600; }
-        .btn.ghost { background: #eef0ff; color: #393a7c; }
-        .btn:disabled { opacity: 0.6; cursor: not-allowed; }
-        .note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #f5f7ff; color: #233; border: 1px solid #e3e6ee; }
-        @media (max-width: 640px) { .row2 { grid-template-columns: 1fr; } }
-      `}</style>
+      <ListingForm onSubmit={create} />
     </div>
   );
 }

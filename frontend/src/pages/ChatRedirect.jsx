@@ -1,13 +1,8 @@
-import { useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useParams } from 'react-router-dom';
 
+/** Legacy notification links (/chat/:senderId) -> the new messages inbox. */
 export default function ChatRedirect() {
-  const navigate = useNavigate();
   const { senderId } = useParams();
-
-  useEffect(() => {
-    navigate(`/dashboard?tab=messages${senderId ? `&sender=${senderId}` : ''}`, { replace: true });
-  }, [navigate, senderId]);
-
-  return <div className="dashboard-wrap">Opening chat…</div>;
+  const target = senderId ? `/dashboard/messages?sender=${encodeURIComponent(senderId)}` : '/dashboard/messages';
+  return <Navigate to={target} replace />;
 }

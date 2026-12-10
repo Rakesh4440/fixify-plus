@@ -1,21 +1,51 @@
 import express from 'express';
+import mongoose from 'mongoose';
+import { z } from 'zod';
 import Conversation from '../models/Conversation.js';
 import Listing from '../models/Listing.js';
 import Message from '../models/Message.js';
-import User from '../models/User.js';
 import { requireAuth } from '../middleware/auth.js';
-import { createNotification } from '../utils/notifications.js';
+import { validate } from '../middleware/validate.js';
+import { sendChatMessage } from '../services/chat.js';
 
 const router = express.Router();
+
+const messageSchema = z.object({ text: z.string().trim().min(1, 'Message cannot be empty').max(2000) });
+
+async function loadConversationFor(req, res) {
+  if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    res.status(400).json({ message: 'Invalid conversation id' });
+    return null;
+  }
+  const conversation = await Conversation.findById(req.params.id);
+  if (!conversation) {
+    res.status(404).json({ message: 'Conversation not found' });
+    return null;
+  }
+  if (!conversation.participants.some((id) => String(id) === String(req.user.id))) {
+    res.status(403).json({ message: 'You are not part of this conversation' });
+    return null;
+  }
+  return conversation;
+}
 
 router.get('/', requireAuth, async (req, res, next) => {
   try {
     const conversations = await Conversation.find({ participants: req.user.id })
       .populate('listingId', 'title photoPath')
       .populate('participants', 'name avatarUrl role')
-      .sort({ lastMessageAt: -1 });
+      .sort({ lastMessageAt: -1 })
+      .lean();
 
-    res.json({ conversations });
+    const unread = await Message.aggregate([
+      { $match: { receiverId: new mongoose.Types.ObjectId(req.user.id), readAt: null } },
+      { $group: { _id: '$conversationId', count: { $sum: 1 } } }
+    ]);
+    const unreadMap = new Map(unread.map((u) => [String(u._id), u.count]));
+
+    res.json({
+      conversations: conversations.map((c) => ({ ...c, unreadCount: unreadMap.get(String(c._id)) || 0 }))
+    });
   } catch (err) {
     next(err);
   }
@@ -23,9 +53,14 @@ router.get('/', requireAuth, async (req, res, next) => {
 
 router.post('/', requireAuth, async (req, res, next) => {
   try {
-    const { listingId } = req.body;
+    const { listingId } = req.body || {};
+    if (!mongoose.Types.ObjectId.isValid(listingId)) return res.status(400).json({ message: 'Invalid listing id' });
+
     const listing = await Listing.findById(listingId);
     if (!listing) return res.status(404).json({ message: 'Listing not found' });
+    if (String(listing.postedBy) === String(req.user.id)) {
+      return res.status(400).json({ message: 'You cannot start a chat on your own listing' });
+    }
 
     const participants = [String(req.user.id), String(listing.postedBy)].sort();
 
@@ -35,10 +70,7 @@ router.post('/', requireAuth, async (req, res, next) => {
     });
 
     if (!conversation) {
-      conversation = await Conversation.create({
-        listingId,
-        participants
-      });
+      conversation = await Conversation.create({ listingId, participants });
     }
 
     res.status(201).json({ conversation });
@@ -49,51 +81,30 @@ router.post('/', requireAuth, async (req, res, next) => {
 
 router.get('/:id/messages', requireAuth, async (req, res, next) => {
   try {
-    const conversation = await Conversation.findById(req.params.id);
-    if (!conversation) return res.status(404).json({ message: 'Conversation not found' });
-    if (!conversation.participants.some((id) => String(id) === String(req.user.id))) {
-      return res.status(403).json({ message: 'Not allowed to view this conversation' });
-    }
+    const conversation = await loadConversationFor(req, res);
+    if (!conversation) return;
 
-    const messages = await Message.find({ conversationId: req.params.id }).sort({ createdAt: 1 });
+    const messages = await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).limit(500);
+    await Message.updateMany(
+      { conversationId: conversation._id, receiverId: req.user.id, readAt: null },
+      { readAt: new Date() }
+    );
     res.json({ messages });
   } catch (err) {
     next(err);
   }
 });
 
-router.post('/:id/messages', requireAuth, async (req, res, next) => {
+router.post('/:id/messages', requireAuth, validate({ body: messageSchema }), async (req, res, next) => {
   try {
-    const conversation = await Conversation.findById(req.params.id);
-    if (!conversation) return res.status(404).json({ message: 'Conversation not found' });
-    if (!conversation.participants.some((id) => String(id) === String(req.user.id))) {
-      return res.status(403).json({ message: 'Not allowed to send messages here' });
-    }
+    const conversation = await loadConversationFor(req, res);
+    if (!conversation) return;
 
-    const receiverId = conversation.participants.find((id) => String(id) !== String(req.user.id));
-    const [sender, listing] = await Promise.all([
-      User.findById(req.user.id).select('name'),
-      Listing.findById(conversation.listingId).select('title')
-    ]);
-    const message = await Message.create({
-      conversationId: conversation._id,
-      listingId: conversation.listingId,
-      senderId: req.user.id,
-      receiverId,
+    const message = await sendChatMessage({
+      io: req.app.get('io'),
+      conversation,
+      sender: req.user,
       text: req.body.text
-    });
-
-    conversation.lastMessage = req.body.text;
-    conversation.lastMessageAt = new Date();
-    await conversation.save();
-
-    await createNotification({
-      userId: receiverId,
-      senderId: req.user.id,
-      type: 'message',
-      title: `New message from ${sender?.name || 'someone'}`,
-      message: `${sender?.name || 'Someone'} sent you a message about ${listing?.title || 'your listing'}.`,
-      link: `/chat/${req.user.id}`
     });
 
     res.status(201).json({ message });

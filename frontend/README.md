@@ -1,12 +1,26 @@
-# React + Vite
+# Fixify+ web app
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+React 19 + Vite 7 + Tailwind CSS 4 single-page app for Fixify+. See the [root README](../README.md) for features, architecture and deployment.
 
-Currently, two official plugins are available:
+```bash
+npm install
+cp .env.example .env   # point VITE_API_URL at the backend /api
+npm run dev            # http://localhost:5173
+npm run build          # production build in dist/
+npm run lint
+```
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Babel](https://babeljs.io/) for Fast Refresh
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/) for Fast Refresh
+## Layout
 
-## Expanding the ESLint configuration
+| Folder | Contents |
+| --- | --- |
+| `src/components/ui` | Design-system primitives: buttons, modal, confirm dialog, stat card, badges, avatar, skeletons |
+| `src/components/layout` | Navbar, footer, notification bell, app shell |
+| `src/components/auth` | `ProtectedRoute` (role-aware guard), `GuestOnly`, auth page shell, password field with strength meter |
+| `src/components/ai` | Floating assistant, review summary, smart replies |
+| `src/components/charts` | Accessible column and bar charts with a table view |
+| `src/context` | `AuthContext` (session, roles, cross-tab sync) and `ThemeContext` (dark mode) |
+| `src/pages` | Public pages, auth pages and `dashboard/*` |
+| `src/services` | `api.js` fetch wrapper, session storage, Socket.io client, AI client |
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Route guards only shape the UI. Every permission is also enforced by the API.

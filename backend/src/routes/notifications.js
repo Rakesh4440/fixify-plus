@@ -28,48 +28,8 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 });
 
-router.post('/', requireAuth, async (req, res, next) => {
-  try {
-    const { user, sender = null, type, title, message, link = '' } = req.body || {};
-    const targetUser = user || req.user.id;
-
-    const recentThreshold = new Date(Date.now() - 2 * 60 * 1000);
-    const existing = await Notification.findOne({
-      user: targetUser,
-      type,
-      link,
-      createdAt: { $gte: recentThreshold }
-    }).sort({ createdAt: -1 });
-
-    const notification = existing
-      ? await Notification.findByIdAndUpdate(
-          existing._id,
-          {
-            sender: sender || existing.sender || null,
-            title,
-            message,
-            link,
-            isRead: false
-          },
-          { new: true }
-        ).populate('sender', 'name email avatarUrl')
-      : await Notification.create({
-          user: targetUser,
-          sender,
-          type,
-          title,
-          message,
-          link
-        });
-
-    res.status(existing ? 200 : 201).json({
-      success: true,
-      data: notification
-    });
-  } catch (err) {
-    next(err);
-  }
-});
+// Notifications are only created server-side (see utils/notifications.js);
+// there is intentionally no public POST endpoint, so users cannot spam each other.
 
 router.patch('/:id/read', requireAuth, async (req, res, next) => {
   try {
